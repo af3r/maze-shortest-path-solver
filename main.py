@@ -39,6 +39,8 @@ import sys
 
 # '#' -> '0', everything else -> '1', for building the bitset open mask.
 _TRANS = bytes(48 if i == 35 else 49 for i in range(256))
+# '#' -> 0 (wall), everything else -> 1 (unvisited open) for dist list.
+_DTRANS = bytes(0 if i == 35 else 1 for i in range(256))
 
 
 def _padded(rows, c):
@@ -47,105 +49,96 @@ def _padded(rows, c):
 
 
 def _bidir(g, w, s, e):
-    """Bidirectional BFS on a wall-padded flat grid; s/e are flat indices."""
-    dist = [0] * len(g)
-    dist[s] = 1
-    dist[e] = -1
+    """Bidirectional BFS on a wall-padded flat grid; s/e are flat indices.
+    dist encoding: 0 = wall, 1 = unvisited open, depth+2 from S,
+    -(depth+2) from E -- one list lookup per neighbour, no grid check."""
+    dist = list(g.translate(_DTRANS))
+    dist[s] = 2
+    dist[e] = -2
     fs = [s]
     fe = [e]
     ds = 0
     de = 0
     while fs and fe:
         if ds + de >= 500 and len(fs) <= 4 and len(fe) <= 4:
-            return _queue_finish(g, w, dist, fs, ds)
+            return _queue_finish(w, dist, fs, ds)
         if len(fs) <= len(fe):
-            nd = ds + 2
+            nd = ds + 3
             nf = []
             ap = nf.append
             for u in fs:
                 v = u - 1
                 d = dist[v]
-                if d == 0:
-                    if g[v] != 35:
-                        dist[v] = nd
-                        ap(v)
+                if d == 1:
+                    dist[v] = nd
+                    ap(v)
                 elif d < 0:
-                    return ds - d
+                    return ds - d - 1
                 v = u + 1
                 d = dist[v]
-                if d == 0:
-                    if g[v] != 35:
-                        dist[v] = nd
-                        ap(v)
+                if d == 1:
+                    dist[v] = nd
+                    ap(v)
                 elif d < 0:
-                    return ds - d
+                    return ds - d - 1
                 v = u - w
                 d = dist[v]
-                if d == 0:
-                    if g[v] != 35:
-                        dist[v] = nd
-                        ap(v)
+                if d == 1:
+                    dist[v] = nd
+                    ap(v)
                 elif d < 0:
-                    return ds - d
+                    return ds - d - 1
                 v = u + w
                 d = dist[v]
-                if d == 0:
-                    if g[v] != 35:
-                        dist[v] = nd
-                        ap(v)
+                if d == 1:
+                    dist[v] = nd
+                    ap(v)
                 elif d < 0:
-                    return ds - d
+                    return ds - d - 1
             fs = nf
             ds += 1
         else:
-            nd = -(de + 2)
+            nd = -(de + 3)
             nf = []
             ap = nf.append
             for u in fe:
                 v = u - 1
                 d = dist[v]
-                if d == 0:
-                    if g[v] != 35:
-                        dist[v] = nd
-                        ap(v)
-                elif d > 0:
-                    return de + d
+                if d == 1:
+                    dist[v] = nd
+                    ap(v)
+                elif d > 1:
+                    return de + d - 1
                 v = u + 1
                 d = dist[v]
-                if d == 0:
-                    if g[v] != 35:
-                        dist[v] = nd
-                        ap(v)
-                elif d > 0:
-                    return de + d
+                if d == 1:
+                    dist[v] = nd
+                    ap(v)
+                elif d > 1:
+                    return de + d - 1
                 v = u - w
                 d = dist[v]
-                if d == 0:
-                    if g[v] != 35:
-                        dist[v] = nd
-                        ap(v)
-                elif d > 0:
-                    return de + d
+                if d == 1:
+                    dist[v] = nd
+                    ap(v)
+                elif d > 1:
+                    return de + d - 1
                 v = u + w
                 d = dist[v]
-                if d == 0:
-                    if g[v] != 35:
-                        dist[v] = nd
-                        ap(v)
-                elif d > 0:
-                    return de + d
+                if d == 1:
+                    dist[v] = nd
+                    ap(v)
+                elif d > 1:
+                    return de + d - 1
             fe = nf
             de += 1
     return -1
 
 
-def _queue_finish(g, w, dist, fs, ds):
+def _queue_finish(w, dist, fs, ds):
     """Finish a narrow-corridor search from the S frontier with a plain
-    queue (cheaper per level than frontier lists when both frontiers stay
-    a few cells wide for thousands of levels, e.g. serpentines). Contact
-    with an E-visited cell returns ds + de + 1 by the same invariant as
-    the bidirectional loop: a frontier cell is never E-visited, so the
-    E-visited neighbour it touches sits exactly at E's frontier depth."""
+    queue. Same dist encoding as _bidir; contact with an E-visited cell
+    returns ds + de + 1 by the frontier invariant."""
     q = fs
     head = 0
     level_end = len(q)
@@ -157,50 +150,42 @@ def _queue_finish(g, w, dist, fs, ds):
             level_end = len(q)
         u = q[head]
         head += 1
-        nd = d + 2
+        nd = d + 3
         v = u - 1
         dv = dist[v]
-        if dv == 0:
-            if g[v] != 35:
-                dist[v] = nd
-                ap(v)
+        if dv == 1:
+            dist[v] = nd
+            ap(v)
         elif dv < 0:
-            return d - dv
+            return d - dv - 1
         v = u + 1
         dv = dist[v]
-        if dv == 0:
-            if g[v] != 35:
-                dist[v] = nd
-                ap(v)
+        if dv == 1:
+            dist[v] = nd
+            ap(v)
         elif dv < 0:
-            return d - dv
+            return d - dv - 1
         v = u - w
         dv = dist[v]
-        if dv == 0:
-            if g[v] != 35:
-                dist[v] = nd
-                ap(v)
+        if dv == 1:
+            dist[v] = nd
+            ap(v)
         elif dv < 0:
-            return d - dv
+            return d - dv - 1
         v = u + w
         dv = dist[v]
-        if dv == 0:
-            if g[v] != 35:
-                dist[v] = nd
-                ap(v)
+        if dv == 1:
+            dist[v] = nd
+            ap(v)
         elif dv < 0:
-            return d - dv
+            return d - dv - 1
     return -1
 
 
-def _bitset(rows, r, c, s, e, cap):
-    """Bitset BFS from S; returns the distance, -1, or None past cap levels."""
-    w = c + 2
-    pad = b"0" * w
-    flat = pad + b"0" + b"00".join(row.translate(_TRANS) for row in rows) \
-        + b"0" + pad
-    openm = int(flat, 2)
-    n = len(flat)
+def _bitset(g, w, s, e, cap):
+    """Bitset BFS from S on the padded grid; distance, -1, or None past cap."""
+    openm = int(g.translate(_TRANS), 2)
+    n = len(g)
     f = 1 << (n - 1 - s)
     target = 1 << (n - 1 - e)
     avail = openm & ~f
@@ -211,7 +196,7 @@ def _bitset(rows, r, c, s, e, cap):
         if d >= cap:
             return None
         f = ((f >> 1) | (f << 1) | (f << w) | (f >> w)) & avail
-        avail &= ~f
+        avail ^= f
         d += 1
     return -1
 
@@ -223,12 +208,9 @@ def _solve_maze(block):
     n = r * c
     if n >= 3000:
         # Locate S and E (C-level scans) for the strategy decision.
-        si = block.find(83)
-        sr = block.count(10, 0, si)
-        sc = si - block.rfind(10, 0, si) - 1
-        ei = block.find(69)
-        er = block.count(10, 0, ei)
-        ec = ei - block.rfind(10, 0, ei) - 1
+        stride = c + 1
+        sr, sc = divmod(block.find(83), stride)
+        er, ec = divmod(block.find(69), stride)
         manh = abs(sr - er) + abs(sc - ec)
         walls = block.count(35)
         if walls == 0:
@@ -241,6 +223,7 @@ def _solve_maze(block):
         # wins when manh * n < ~2600 x estimated visited cells, for wall
         # density up to ~0.32 (denser grids detour more and visit fewer
         # open cells, favouring the cell search).
+        g = _padded(rows, c)
         if walls * 100 <= 32 * n and manh >= 32:
             visited = n - walls
             visited //= 2
@@ -248,10 +231,10 @@ def _solve_maze(block):
             if diamond < visited:
                 visited = diamond
             if manh * n < 2600 * visited:
-                ans = _bitset(rows, r, c, s, e, manh * 27 // 20 + 64)
+                ans = _bitset(g, w, s, e, manh * 27 // 20 + 64)
                 if ans is not None:
                     return ans
-        return _bidir(_padded(rows, c), w, s, e)
+        return _bidir(g, w, s, e)
     # Small maze: find S/E in the padded grid directly.
     w = c + 2
     g = _padded(rows, c)
